@@ -1,0 +1,36 @@
+# Environment & secrets
+.env
+
+# Large data files (embeddings & raw data)
+data/chunks_with_embeddings.json
+data/chunks_raw.json
+data/users.db
+data/output20260400/
+data/transcript_analysis.json
+data/volume_patterns.json
+data/pii_audit_report.json
+evaluation/results*.json
+evaluation/summary*.json
+evaluation/ablation_results.json
+test_report_render/
+*.docx
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
