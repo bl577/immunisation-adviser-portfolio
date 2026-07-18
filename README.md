@@ -1,247 +1,171 @@
 # Immunisation Guidelines Adviser
 
-> Portfolio note: this is a sanitised portfolio version of a COMPSCI 714 group hackathon proof of concept. API keys, `.env`, generated embeddings, local user databases, private team materials, and large generated evaluation artifacts are intentionally excluded.
+> Sanitised public portfolio version of a COMPSCI 714 group hackathon proof of concept. API keys, `.env`, generated embeddings, local user databases, private team materials, and large generated artifacts are intentionally excluded.
 
-A RAG-based AI agent that answers clinical questions about New Zealand immunisation guidelines, powered by Azure OpenAI and hybrid BM25 + FAISS retrieval.
+A retrieval-augmented generation (RAG) assistant for answering New Zealand immunisation guidance questions with source citations, confidence labels, authentication, audit logging, and privacy-oriented PII controls.
 
-Built for the University of Auckland COMPSCI 714 Hackathon in partnership with Microsoft and the UoA Research and Innovation Office.
+Built for the University of Auckland COMPSCI 714 Hackathon in partnership with Microsoft and the University of Auckland Research and Innovation Office.
 
----
+## Portfolio Highlights
 
-## Architecture
+My contribution focused on:
 
+- Configuring and running the project locally with Azure OpenAI / Azure AI Foundry.
+- Generating local RAG embeddings for a 3,633-chunk immunisation guidance knowledge base.
+- Validating the FastAPI + web UI workflow, including authentication, RAG answers, citations, confidence labels, query history, and PII blocking.
+- Adding a lightweight retrieval ablation workflow comparing BM25-only, vector-only FAISS, and hybrid BM25 + FAISS retrieval.
+- Producing smoke-test and evaluation documentation for report/demo readiness.
+
+## What This Demonstrates
+
+- **RAG architecture:** chunk ingestion, embedding generation, hybrid retrieval, answer generation, and source-grounded output.
+- **Backend/API engineering:** FastAPI endpoints for auth, querying, history, health checks, reports, and CRM-style case workflows.
+- **Retrieval engineering:** BM25 keyword retrieval, FAISS vector search, Reciprocal Rank Fusion, and section-aware reranking.
+- **Responsible AI controls:** PII input blocking, output redaction, citations, confidence labels, audit logging, and clinical-use disclaimers.
+- **Evaluation practice:** curated evaluation set, smoke tests, retrieval-only ablation, and documented limitations.
+
+## System Architecture
+
+```text
+User question
+  -> PII input filter
+  -> FastAPI backend
+  -> Rule-based query classification
+  -> Hybrid retrieval
+       - BM25 keyword search
+       - FAISS vector search over Azure OpenAI embeddings
+       - Reciprocal Rank Fusion
+       - section-aware reranking
+  -> Azure OpenAI answer generation
+  -> Citation and confidence formatting
+  -> Output PII redaction
+  -> SQLite audit/history logging
+  -> Bootstrap web UI
 ```
-User Query
-    │
-    ▼ PII scan (block if NHI / phone / email / DOB detected)
-    │
-    ▼
-┌─────────────────────────────────────────┐
-│           FastAPI Backend               │
-│  POST /query  ·  POST /query/stream     │
-└───────────────────┬─────────────────────┘
-                    │
-                    ▼
-┌─────────────────────────────────────────┐
-│         LangGraph RAG Pipeline          │
-│                                         │
-│  classify → retrieve → generate → format│
-│               │            │            │
-│         BM25 + FAISS    gpt-4o-mini     │
-│         RRF fusion      answer +        │
-│         (3,633 chunks)  citations +     │
-│                         confidence      │
-└─────────────────────────────────────────┘
-                    │
-                    ▼ Output PII redaction
-                    │
-                    ▼ Audit log (query · sources · citations · answer)
-```
 
-**Retrieval** — Hybrid BM25 (keyword) + FAISS semantic search fused with Reciprocal Rank Fusion (RRF).
-- FAISS `IndexFlatIP` on L2-normalised `text-embedding-3-small` vectors (1,536 dim) = exact cosine similarity with C++/SIMD speed
-- BM25 handles verbatim medical terms (MMR, BCG, HBsAg, Flucelvax, MMRV)
-- RRF combines ranked lists by reciprocal rank, avoiding BM25/cosine score-scale mismatch
+## Evaluation Summary
 
-**Generation** — `gpt-4o-mini` with a clinical-safety system prompt; returns structured JSON with answer, citations, and confidence level (`high / medium / low / not_found`).
+Curated evaluation used the repository's included `evaluation/question_set.json` with 30 development/evaluation questions.
 
-**Responsible AI** — Two-layer PII filter (input block + output redaction), `not_found` escalation enforced at API layer, full audit trail per query.
+| Metric | Result |
+|---|---:|
+| Questions evaluated | 30 |
+| High-confidence answers | 29 / 30 |
+| Answers with citations | 29 / 30 |
+| Average retrieved chunks | 8.0 |
+| Confidence matched expected label | 25 / 30 |
 
----
+Retrieval-only ablation measured `source_hit@8`, meaning whether the expected source appeared in the top 8 retrieved chunks.
+
+| Retrieval Method | Source hit@8 |
+|---|---:|
+| BM25-only | 30 / 30 |
+| Vector-only FAISS | 30 / 30 |
+| Hybrid BM25 + FAISS with RRF | 29 / 30 |
+
+These numbers are a proof-of-concept evaluation signal, not a clinical validation. Final answer correctness still requires expert review.
+
+## Tech Stack
+
+- Python
+- FastAPI
+- LangGraph / LangChain
+- Azure OpenAI / Azure AI Foundry
+- FAISS
+- BM25
+- SQLite
+- Bootstrap web UI
+- Gradio demo UI
+
+## Repository Scope
+
+Included:
+
+- Application code, API, UI, ingestion scripts, and evaluation scripts.
+- Source CSV and curated question sets from the project structure.
+- Test and evaluation summary documentation.
+
+Excluded:
+
+- `.env`
+- API keys and Azure credentials
+- Generated embeddings (`data/chunks_with_embeddings.json`)
+- Generated raw chunks (`data/chunks_raw.json`)
+- Local user databases
+- Private team files
+- Large generated evaluation artifacts
 
 ## Project Structure
 
+```text
+agent/        RAG pipeline, classifier, retriever, generator, formatter
+api/          FastAPI app, auth, JWT, PII filter, audit logging
+config/       Azure/OpenAI configuration helpers
+data/         Sanitised source data included for reproducibility
+evaluation/   Curated question sets, evaluation runner, retrieval ablation
+ingestion/    CSV conversion, embedding generation, scraping utilities
+ui/           Bootstrap and Gradio interfaces
 ```
-immunisation-adviser/
-├── agent/
-│   ├── query_handler.py      # LangGraph pipeline (classify → retrieve → generate → format)
-│   ├── classifier.py         # Rule-based query classification across 6 dimensions
-│   ├── retriever.py          # BM25 + FAISS IndexFlatIP + RRF hybrid retrieval
-│   ├── generator.py          # gpt-4o-mini answer generation (JSON output)
-│   └── output_formatter.py   # Structured output + markdown formatting
-├── api/
-│   ├── main.py               # FastAPI app (REST + SSE streaming)
-│   ├── auth_manager.py       # SQLite user auth
-│   ├── jwt_utils.py          # JWT token helpers
-│   ├── audit_logger.py       # SQLite audit log (query · sources · citations · answer)
-│   └── pii_filter.py         # PII detection (input block) + output redaction
-├── config/
-│   └── azure_config.py       # Provider config (Azure OpenAI / standard OpenAI)
-├── ingestion/
-│   ├── csv_to_chunks.py      # Convert CSV → JSON chunks with 200-char section overlap
-│   ├── embed_and_index.py    # Generate text-embedding-3-small vectors → local JSON or Azure Search
-│   ├── analyze_transcripts.py # Process 1,797 Contact Lens transcripts → topic stats + eval questions
-│   └── audit_pii_redaction.py # Verify PII redaction across all transcript files (Milestone 1)
-├── ui/
-│   ├── advisor_interface.py  # Gradio UI (local demo)
-│   └── static/index.html     # Bootstrap 5 UI (served by FastAPI at /)
-├── evaluation/
-│   ├── question_set.json              # 30 hand-crafted clinical questions
-│   ├── transcript_question_set.json   # 30 questions derived from real IMAC call transcripts
-│   └── run_eval.py                    # Batch evaluation script
-├── data/
-│   └── immunisation_rag_chunks(1).csv # Source CSV (3,633 chunks, 5 sources)
-│   # chunks_raw.json and chunks_with_embeddings.json are gitignored (generated locally)
-├── start.py                  # One-command launcher
-├── test_agent.py             # Quick smoke test
-└── .env.example              # Environment variable template
-```
-
----
 
 ## Quick Start
 
-### 1. Clone & create environment
-
 ```bash
-git clone https://github.com/zhuzhenxiang93-create/immunisation-adviser.git
-cd immunisation-adviser
+git clone https://github.com/bl577/immunisation-adviser-portfolio.git
+cd immunisation-adviser-portfolio
 
-conda create -n immunisation-adviser python=3.11
-conda activate immunisation-adviser
+python -m venv .venv
+.\.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### 2. Configure environment variables
+Create `.env` from `.env.example` and provide either Azure OpenAI or OpenAI credentials.
 
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and fill in your credentials.
-
-**Option A — Azure OpenAI (recommended for this project)**
 ```env
 LLM_PROVIDER=azure
+SEARCH_PROVIDER=local
+
 AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com/
 AZURE_OPENAI_API_KEY=<your-key>
+AZURE_OPENAI_API_VERSION=2024-02-01
 AZURE_OPENAI_DEPLOYMENT_GPT4O=gpt-4o-mini
 AZURE_OPENAI_DEPLOYMENT_EMBEDDING=text-embedding-3-small
+
+LOCAL_CHUNKS_FILE=data/chunks_with_embeddings.json
 ```
 
-**Option B — Standard OpenAI**
-```env
-LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-```
-
-### 3. Build the knowledge base (first time only)
+Build the local knowledge base:
 
 ```bash
-# Step 1: Convert CSV → JSON chunks with section-aligned 200-char overlap
 python -m ingestion.csv_to_chunks
-
-# Step 2: Generate embeddings (text-embedding-3-small, calls Azure OpenAI, ~5 min)
 python -m ingestion.embed_and_index data/chunks_raw.json --local
 ```
 
-This creates `data/chunks_with_embeddings.json` (~117 MB, 3,633 chunks with 1,536-dim vectors).
-
-### 4. Start the application
+Start the app:
 
 ```bash
 python start.py
 ```
 
-Opens the Bootstrap web UI at **http://127.0.0.1:8000** automatically.
+Open:
 
-Or run the Gradio UI instead:
-
-```bash
-python -m ui.advisor_interface
-# → http://127.0.0.1:7860
+```text
+http://127.0.0.1:8000
 ```
-
----
-
-## API Endpoints
-
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| POST | `/auth/register` | — | Register and get JWT |
-| POST | `/auth/login` | — | Login and get JWT |
-| GET | `/auth/me` | JWT | Current user info |
-| POST | `/query` | JWT | Full RAG query (returns answer + citations + confidence + classification) |
-| POST | `/query/stream` | JWT | Streaming SSE response |
-| GET | `/history` | JWT | Last N queries for current user |
-| DELETE | `/history` | JWT | Clear query history |
-| GET | `/reports/summary` | JWT | Aggregate statistics (confidence, vaccine type, query type, daily volume) |
-| GET | `/health` | — | Health check |
-
-Interactive API docs: **http://127.0.0.1:8000/docs**
-
----
-
-## Knowledge Base
-
-| Source | Chunks | Role |
-|--------|--------|------|
-| NZ Immunisation Handbook (Te Whatu Ora) | 2,275 | Primary approved NZ source |
-| IMAC Vaccines & Diseases (immune.org.nz) | 756 | Approved NZ source |
-| Immunisation Advisory Centre (IMAC) | 227 | Approved NZ source |
-| PHARMAC Schedule Online | 106 | Approved NZ source |
-| WHO Immunization guidance | 269 | Supplementary international reference |
-| **Total** | **3,633** | |
-
-> Medsafe product information is listed as an approved source in the project brief but is absent from the current dataset — identified as a next development step.
-
----
-
-## Chunking Strategy
-
-The source CSV is pre-chunked at handbook section level. To preserve context at boundaries, the last **200 characters** of each chunk are prepended to the next chunk within the same section.
-
-- **3,633** total chunks
-- **1,193** chunks with 200-char overlap applied
-- Boundaries aligned to handbook section structure
-- Vectors: `text-embedding-3-small`, 1,536 dimensions, L2-normalised
-
----
-
-## Call Transcript Analysis
-
-1,797 anonymised Amazon Connect Contact Lens transcripts (April 2026) were processed to understand real IMAC advisor–caller interaction patterns.
-
-- **Milestone 1 verified**: Contact Lens PII redaction active on 100% of files. Zero NHI numbers, names, emails, or addresses found. One residual phone number caught by post-hoc filter.
-- Top query types: eligibility/funding (378), dosage (197), catch-up schedules (115)
-- Top vaccines: influenza (359), COVID-19 (159), varicella (115)
-- Volume: weekday business hours only (08:00–16:00 NZ), peak Thursday
-
-Transcripts are used **for analysis and evaluation only** — they are not included in the retrieval knowledge base.
-
----
 
 ## Evaluation
 
-Run the full 60-question evaluation set:
+Run the curated evaluation:
 
 ```bash
-python -m evaluation.run_eval
+python -m evaluation.run_eval --output evaluation/results.json
 ```
 
-The evaluation set comprises:
-- **30 hand-crafted questions** (`evaluation/question_set.json`) — covering all major vaccine types and query categories
-- **30 real-call questions** (`evaluation/transcript_question_set.json`) — derived from real IMAC call transcripts
+Run retrieval ablation:
 
-Results saved to `evaluation/results.json` with confidence scores and citations for manual review.
+```bash
+python -m evaluation.run_retrieval_ablation
+```
 
----
+## Safety Note
 
-## Responsible AI
-
-| Requirement | Implementation |
-|---|---|
-| Clinical safety | System prompt prohibits diagnosis and treatment recommendations; all answers close with advisor disclaimer |
-| Source transparency | Every answer includes citations; no-citation answers trigger automatic warning |
-| Accuracy over recall | `not_found` confidence → API replaces answer with fixed escalation message; `low` confidence → ⚠ warning appended |
-| Privacy by design | Input PII scan blocks NHI/phone/email/DOB before reaching model; output PII redaction applied to all responses |
-| Auditability | SQLite audit log records query, confidence, sources retrieved, citations used, and answer text for post-hoc review |
-| No live system connection | Local SQLite + local FAISS + Azure OpenAI API only; no connection to IMAC phone system or patient records |
-
----
-
-## Data Usage Policy
-
-> Transcript content is used solely for topic analysis and evaluation question extraction. It is not included in the RAG retrieval index. All answers are grounded exclusively in approved NZ immunisation guidance.
->
-> This tool is for clinical advisor support only. Final clinical decisions remain with qualified healthcare staff.
+This is a proof of concept for clinical advisor support only. It is not a medical device and should not be used for final clinical decision-making without qualified human review.
